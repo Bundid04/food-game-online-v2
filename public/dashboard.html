@@ -1,0 +1,26 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Teacher Dashboard</title><link rel="stylesheet" href="/common.css"><style>
+.wrap{max-width:1200px}.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0}.toolbar input{max-width:180px;padding:10px;border:2px solid #bad4c8;border-radius:12px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.stat{background:#fff;border-radius:18px;padding:16px;border:3px solid #fff;box-shadow:0 8px 18px #2342}.stat b{display:block;font-size:30px;color:#2c7b4e}.grid{display:grid;grid-template-columns:1.4fr .8fr;gap:14px;margin-top:14px}.tableWrap{overflow:auto}.tbl{width:100%;border-collapse:collapse;min-width:760px}.tbl th,.tbl td{padding:10px;border-bottom:1px solid #d9e8df;text-align:center}.tbl th{background:#2f7d57;color:#fff;position:sticky;top:0}.name{text-align:left!important;font-weight:700}.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px}.leader{background:#fff6c7}.controls{display:grid;gap:9px}.roomBox{text-align:center;background:#fff3b4;border-radius:16px;padding:12px}.roomBox b{font-size:30px;color:#dc4c3e;letter-spacing:2px}.event{background:#edf8f3;border:2px dashed #7db596;border-radius:14px;padding:12px;min-height:90px}
+@media(max-width:900px){.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}}
+@media(max-width:520px){.stats{grid-template-columns:1fr 1fr}.stat{padding:10px}.stat b{font-size:24px}.toolbar{display:grid;grid-template-columns:1fr 1fr}.toolbar input{max-width:none;grid-column:1/-1}}
+</style></head><body><div class="wrap">
+<div class="card"><h1>Dashboard ครู</h1><div class="subtitle">ควบคุมเกม · คะแนน · สถิติ · Export Excel</div>
+<div class="toolbar"><input id="roomInput" placeholder="Room Code" maxlength="6" style="text-transform:uppercase"><button class="btn green" id="connectBtn">เชื่อมห้อง</button><button class="btn blue" id="exportBtn">📊 Export Excel</button><a class="btn gold" id="presenterBtn" href="/presenter.html">🖥 Presenter</a></div>
+<div class="stats"><div class="stat">จำนวนทีม<b id="sPlayers">0</b></div><div class="stat">ออนไลน์<b id="sOnline">0</b></div><div class="stat">ทอยทั้งหมด<b id="sRolls">0</b></div><div class="stat">ตอบถูก<b id="sCorrect">0</b></div></div>
+<div class="grid"><div class="card tableWrap"><table class="tbl"><thead><tr><th>#</th><th>ทีม</th><th>คะแนน</th><th>ช่อง</th><th>ทอย</th><th>ถูก</th><th>ผิด</th><th>โบนัส</th><th>ภารกิจ</th><th>ปรับคะแนน</th></tr></thead><tbody id="tbody"></tbody></table></div>
+<div class="controls"><div class="roomBox">ROOM<br><b id="roomCode">------</b></div><div class="card"><b>ผู้นำ</b><div id="leader" style="font-size:24px;font-weight:800;margin-top:6px">-</div></div><div class="card"><b>เหตุการณ์ล่าสุด</b><div id="event" class="event">ยังไม่ได้เชื่อมห้อง</div></div><button class="btn gold" id="pauseBtn">⏸ พักเกม</button><button class="btn blue" id="winnerBtn">🏆 หน้าสรุปผู้ชนะ</button></div></div>
+</div></div>
+<script src="/socket.io/socket.io.js"></script><script>
+const socket=io();let code=sessionStorage.getItem("p4dashRoom")||"",room=null;
+const $=id=>document.getElementById(id);if(code)$("roomInput").value=code;
+async function loadDashboard(){if(!code)return;const r=await fetch(`/api/room/${code}/dashboard`).then(x=>x.json()).catch(()=>null);if(!r?.ok)return;render(r.room,r.stats)}
+function render(r,stats){room=r;$("roomCode").textContent=r.code;$("event").textContent=r.lastEvent;$("sPlayers").textContent=stats.players;$("sOnline").textContent=stats.online;$("sRolls").textContent=stats.totalRolls;$("sCorrect").textContent=stats.totalCorrect;$("leader").textContent=stats.leader?`${stats.leader.name} · ${stats.leader.score} คะแนน`:"-";$("pauseBtn").textContent=r.paused?"▶ เล่นต่อ":"⏸ พักเกม";
+const ranked=[...r.players].sort((a,b)=>b.score-a.score);$("tbody").innerHTML="";ranked.forEach((p,i)=>{const tr=document.createElement("tr");if(i===0)tr.classList.add("leader");tr.innerHTML=`<td>${i+1}</td><td class=name><span class=dot style="background:${p.color}"></span>${p.name}</td><td><b>${p.score}</b></td><td>${p.pos+1}</td><td>${p.rolls}</td><td>${p.correct}</td><td>${p.wrong}</td><td>${p.bonusCount}</td><td>${p.missionCount}</td><td><button data-id="${p.id}" data-d="1">+1</button> <button data-id="${p.id}" data-d="-1">-1</button></td>`;$("tbody").appendChild(tr)});
+document.querySelectorAll("tbody button").forEach(b=>b.onclick=()=>socket.emit("host:adjustScore",{code,playerId:b.dataset.id,delta:Number(b.dataset.d)}));
+}
+$("connectBtn").onclick=()=>{code=$("roomInput").value.trim().toUpperCase();if(!code)return;sessionStorage.setItem("p4dashRoom",code);socket.emit("host:rejoinRoom",{code},r=>{if(!r.ok)return alert("ไม่พบห้อง");loadDashboard()})};
+$("exportBtn").onclick=()=>{if(!code)return alert("กรุณาเชื่อมห้องก่อน");location.href=`/api/room/${code}/export.xlsx`};
+$("pauseBtn").onclick=()=>{if(room)socket.emit("host:pause",{code,paused:!room.paused})};
+$("winnerBtn").onclick=()=>{if(!code)return;location.href=`/winner.html?room=${code}`};
+socket.on("room:update",()=>loadDashboard());if(code){socket.emit("host:rejoinRoom",{code},()=>loadDashboard())}
+</script></body></html>
